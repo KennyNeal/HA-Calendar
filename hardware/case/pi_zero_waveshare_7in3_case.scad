@@ -7,12 +7,13 @@
 //     The base bar's underside is cut at the recline angle, so the case
 //     stands on it like a wedge-base picture frame.
 // The bezel screws onto the back shell from the front with 4x M3 x 10
-// self-tapping screws.
+// self-tapping screws. The Pi needs no screws: it presses onto 4 printed
+// pegs.
 //
-// PANEL IS MOUNTED UPSIDE-DOWN so its FPC ribbon exits at the BOTTOM edge,
-// right next to the Pi/HAT stack in the base bar. Set
-// `display.rotation: 180` in config/config.yaml so the image comes out
-// the right way up.
+// The panel's FPC exits its BOTTOM edge (in its normal, upright
+// orientation) into a small adapter board. That board folds behind the
+// panel's bottom edge, so the base bar leaves `adapter_gap` of space
+// between the panel's back and the HAT for it.
 //
 // SOURCES FOR DIMENSIONS (verify against your own hardware before printing):
 //   - Panel outline 170.20 x 111.20 x 0.91mm, active area 160.0 x 96.0mm
@@ -22,11 +23,10 @@
 //   - Pi Zero W board 65 x 30mm, M2.5 mounting holes on a 58 x 23mm pattern,
 //     holes 3.5mm in from each edge (Raspberry Pi mechanical drawings)
 //
-// UNVERIFIED ASSUMPTIONS: the exact spot where the panel's FPC exits, and
-// where the FPC connector sits on the driver HAT, aren't published. This
-// model assumes the FPC exits roughly centered along one long edge of the
-// panel, and centers the Pi/HAT stack behind it. Test-fit the ribbon path
-// before printing the final shell.
+// UNVERIFIED ASSUMPTIONS: the adapter board's size and folded thickness
+// (about 30 x 22mm, ~4.5mm with connectors) are estimated from photos, not
+// measured. The FPC exits roughly centered along the panel's bottom edge,
+// and the Pi/HAT stack is centered behind it.
 //
 // PRINTING (0.4mm nozzle, 3 perimeters, PLA or PETG, no supports):
 //   - Front bezel: flat, front face down.
@@ -34,7 +34,7 @@
 //     reclined pose it stands in on a desk. Every downward-facing surface
 //     in that pose is designed to be self-supporting: the base bar's sloped
 //     top, a 45-degree fillet under the top wall, and teardrop-shaped
-//     screw bosses and standoffs.
+//     screw bosses, standoffs and Pi pegs.
 // Set `part` below to "bezel" or "shell" to export one part at a time.
 //
 // Coordinate frame (both parts, assembled): X across the case, Y up the
@@ -57,9 +57,12 @@ pi_h         = 30.0;
 pi_board_t   = 1.4;
 pi_hole_dx   = 58.0;     // mounting hole spacing, long axis (X)
 pi_hole_dy   = 23.0;     // mounting hole spacing, short axis (Y)
-pi_pilot_d   = 2.2;      // pilot hole for M2.5 self-tapper
+pi_peg_d     = 2.5;      // peg through the Pi's 2.75mm mounting holes (snug press fit)
+pi_peg_len   = 5.0;      // peg length above the standoff (board + ~3.6mm)
 stack_height = 11.0;     // Pi board -> header -> HAT board, top to top
 hat_parts_h  = 2.5;      // tallest part on the HAT (FPC connector)
+adapter_gap  = 5.0;      // extra room between the HAT and the panel for the
+                         // folded FPC adapter board (raise if it still binds)
 pin_clear    = 3.0;      // space under the Pi for header solder tails
 // The Pi's connector edge (micro-USB x2, mini-HDMI) faces UP, toward the
 // base bar's sloped top, where a window lets the cables out the back.
@@ -83,11 +86,11 @@ screw_len     = 10.0;    // pilot hole depth
 // ---------- Base bar / stand ----------
 recline       = 13;      // degrees the case leans back from vertical
 slope_angle   = 38;      // bar's top slope from horizontal (>= 32 so it prints unsupported when reclined)
-base_depth    = 34;      // how far the bar's underside reaches behind the thin floor
+base_depth    = 34 + adapter_gap;     // how far the bar's underside reaches behind the thin floor
 port_margin   = 5;       // extra width each side of the Pi in the cable window
 
 // ---------- Derived: Pi/HAT stack placement ----------
-z_hat_top  = shell_rim - 1;                                  // 1mm behind the panel's back
+z_hat_top  = shell_rim - 1 - adapter_gap;                    // HAT's tallest part, behind the adapter board
 z_pi_back  = z_hat_top - hat_parts_h - stack_height - pi_board_t; // Pi's underside
 // Inner surface of the stand's underside at depth z (rises toward the back).
 function y_floor_in(z) = -case_h/2 + (shell_rim - z) * tan(recline) + wall / cos(recline);
@@ -237,9 +240,20 @@ module pi_standoffs() {
         translate([0, 0, -100]) linear_extrude(height = 100 + z_pi_back) teardrop(6);
 }
 
-module pi_pilots() {
+// Press-fit pegs through the Pi's mounting holes, tapered a little toward
+// the tip so the board starts on easily and goes tight at the base. The
+// profile is a teardrop clipped to the peg's diameter: a small flat on the
+// underside instead of a 45-degree point that wouldn't fit the hole.
+// Once the bezel is on, the adapter board and panel sit right in front of
+// the HAT, so the stack can't walk off the pegs.
+module pi_pegs() {
     pi_hole_positions()
-        translate([0, 0, z_pi_back - 8]) linear_extrude(height = 9) teardrop(pi_pilot_d);
+        translate([0, 0, z_pi_back - 0.01])
+            linear_extrude(height = pi_peg_len, scale = 0.8)
+                intersection() {
+                    teardrop(pi_peg_d);
+                    square(pi_peg_d, center = true);
+                }
 }
 
 // Window through the base bar's sloped top, over the Pi's connector edge.
@@ -256,9 +270,9 @@ module back_shell() {
                 shell_outer();
                 union() { top_fillet(); screw_pillars(); pi_standoffs(); }
             }
+            pi_pegs();
         }
         screw_pilots();
-        pi_pilots();
         cable_window();
     }
 }
@@ -272,11 +286,15 @@ module stand_pose() {
     translate([0, 0, -z_pivot]) rotate([theta, 0, 0]) children();
 }
 
-// Ghost of the panel and Pi/HAT stack, for checking clearances.
+// Ghost of the panel, folded FPC adapter board, and Pi/HAT stack, for
+// checking clearances.
 module hardware_ghost() {
     color("silver", 0.5)
         translate([-panel_w/2, -panel_h/2, shell_rim + lip_depth - panel_t])
             cube([panel_w, panel_h, panel_t]);
+    color("royalblue", 0.7)
+        translate([-15, -panel_h/2 + 1, shell_rim + lip_depth - panel_t - 4.5])
+            cube([30, 22, 4.5]);
     color("green", 0.6)
         translate([-pi_w/2, y_pi_bot, z_pi_back])
             cube([pi_w, pi_h, z_hat_top - z_pi_back]);

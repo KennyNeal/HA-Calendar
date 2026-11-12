@@ -63,7 +63,7 @@ display:
     yellow: 0xFFFF00
     green: 0x00FF00
     blue: 0x0000FF
-  rotation: 0  # 0 or 180. Use 180 for the 3D-printed case (panel mounted upside-down)
+  rotation: 0  # 0, 90, 180, 270
   mock_mode: false  # Set to true for development without hardware (saves PNG instead)
 
 # View-specific settings
