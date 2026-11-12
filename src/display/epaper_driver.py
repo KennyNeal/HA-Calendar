@@ -45,6 +45,15 @@ class EPaperDisplay:
         self.logger = get_logger()
         self.display_config = config['display']
         self.mock_mode = self.display_config.get('mock_mode', False)
+        # 180 = panel mounted upside-down (e.g. in the 3D-printed case, where
+        # the FPC ribbon exits at the bottom). 90/270 would need portrait
+        # layouts, which the renderers don't produce, so they're ignored.
+        self.rotation = self.display_config.get('rotation', 0)
+        if self.rotation not in (0, 180):
+            self.logger.warning(
+                f"display.rotation={self.rotation} is not supported (use 0 or 180); ignoring"
+            )
+            self.rotation = 0
         self.epd = None
         self.is_sleeping = False  # Track sleep state
 
@@ -232,6 +241,11 @@ class EPaperDisplay:
         else:
             try:
                 self.logger.info("Sending image to e-paper display...")
+
+                # Rotate for an upside-down panel. Mock mode skips this so
+                # preview PNGs stay readable.
+                if self.rotation == 180:
+                    image = image.rotate(180)
 
                 # Use the Waveshare library's getbuffer() method
                 # It handles quantization and byte packing correctly for the hardware
