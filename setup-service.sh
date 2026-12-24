@@ -23,6 +23,9 @@ fi
 
 echo "Installing systemd service..."
 
+# Output goes to the journal, not calendar.log: the app already writes that
+# file itself, so appending its console output there would log each line twice.
+
 sudo tee "$SERVICE_FILE" > /dev/null <<EOF
 [Unit]
 Description=HA-Calendar e-ink display updater
@@ -36,15 +39,17 @@ WorkingDirectory=${DEPLOYMENT_DIR}
 ExecStart=${PYTHON_PATH} ${DEPLOYMENT_DIR}/src/main.py
 Restart=always
 RestartSec=30
-StandardOutput=append:${DEPLOYMENT_DIR}/logs/calendar.log
-StandardError=append:${DEPLOYMENT_DIR}/logs/calendar.log
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now "$SERVICE_NAME"
+sudo systemctl enable "$SERVICE_NAME"
+# restart rather than start, so re-running this script applies unit changes
+sudo systemctl restart "$SERVICE_NAME"
 
 echo ""
 echo "✓ Service installed and started!"
