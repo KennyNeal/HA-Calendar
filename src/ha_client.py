@@ -41,10 +41,10 @@ class HomeAssistantClient:
             with socket.create_connection((host, port), timeout=5):
                 return True
         except socket.gaierror as e:
-            self.logger.debug(f"HA hostname not resolving ({host}): {e}")
+            self.logger.warning(f"HA hostname not resolving ({host}): {e}")
             return False
         except OSError as e:
-            self.logger.debug(f"HA TCP connection failed ({host}:{port}): {e}")
+            self.logger.warning(f"HA TCP connection failed ({host}:{port}): {e}")
             return False
 
     def _retry_request(self, method, url, **kwargs):
