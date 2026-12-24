@@ -51,6 +51,14 @@ view_selector:
   default_view: "two_week"  # fallback if entity unavailable (two_week, month, week, agenda)
   override_view: null  # Optional local override (two_week, four_day, month, week, agenda)
 
+# Optional Now Playing view: shows the poster and details while Plex is playing,
+# then returns to the view selected above. override_view takes priority over it.
+# See docs/ha-now-playing.yaml for the Home Assistant helper and automation.
+# Remove or comment out this section to disable it.
+# now_playing:
+#   active_entity_id: "binary_sensor.living_room_plex_active"
+#   media_player_entity_id: "media_player.plex_living_room"  # Your Plex player's entity
+
 # Display settings
 display:
   width: 800
