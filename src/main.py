@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from utils.logger import setup_logger, get_logger
 from utils.color_manager import ColorManager
+from utils.network import is_network_up
 from utils.state_manager import save_state
 from ha_client import HomeAssistantClient
 from calendar_data import CalendarDataProcessor
@@ -135,9 +136,22 @@ def _update_now_playing(config, ha_client, color_manager, display):
     return True
 
 
-def _render_offline_screen(config):
-    """Build a PIL image showing the network-unavailable message."""
+def _render_offline_screen(config, network_up):
+    """Build a PIL image explaining why the calendar can't be updated.
+
+    Args:
+        config: Configuration dictionary
+        network_up: False if the local network is down. True or None (could not
+            be checked) blames Home Assistant, which is known to be unreachable
+    """
     from PIL import Image, ImageDraw, ImageFont
+
+    if network_up is False:
+        title = "Network Unavailable"
+        detail = "The display has lost its network connection"
+    else:
+        title = "Home Assistant Unreachable"
+        detail = f"Can't connect to {config['home_assistant']['url']}"
 
     w = config['display']['width']
     h = config['display']['height']
@@ -162,7 +176,8 @@ def _render_offline_screen(config):
 
     now_str = datetime.now().strftime("%I:%M %p  •  %b %d, %Y")
     lines = [
-        ("Network Unavailable", font_bold, (0, 0, 0)),
+        (title, font_bold, (0, 0, 0)),
+        (detail, font_normal, (0, 0, 0)),
         (now_str, font_normal, (100, 100, 100)),
         (f"Retrying every {RETRY_INTERVAL // 60} minutes", font_normal, (100, 100, 100)),
     ]
@@ -201,11 +216,13 @@ def main():
         weather_processor = WeatherDataProcessor()
 
         if not ha_client.is_reachable():
-            logger.warning("Home Assistant unreachable — showing offline screen")
+            network_up = is_network_up()
+            reason = "Network down" if network_up is False else "Home Assistant unreachable"
+            logger.warning(f"{reason} — showing offline screen")
             _now_playing_on_screen = None
             display = EPaperDisplay(config)
             display.init_display()
-            display.display_image(_render_offline_screen(config))
+            display.display_image(_render_offline_screen(config, network_up))
             display.sleep()
             logger.info("=" * 60)
             return False
@@ -471,7 +488,7 @@ if __name__ == '__main__':
         if result is None:
             sys.exit(1)  # Fatal non-network error — don't retry
 
-        # result is False: network down, keep retrying indefinitely
+        # result is False: HA or the network is down, keep retrying indefinitely
         attempt += 1
         get_logger().info(
             f"HA unreachable — retrying in {RETRY_INTERVAL // 60} minutes "
