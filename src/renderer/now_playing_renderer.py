@@ -1,4 +1,4 @@
-"""Now Playing renderer: poster on the left, title details on the right."""
+"""Now Playing renderer: header bar, poster on the left, title details on the right."""
 
 from PIL import Image
 
@@ -8,7 +8,8 @@ from renderer.base_renderer import BaseRenderer
 class NowPlayingRenderer(BaseRenderer):
     """Renders the movie or TV episode that is currently playing."""
 
-    MARGIN = 28
+    HEADER_HEIGHT = 50
+    MARGIN = 24
 
     def render(self, now_playing):
         """
@@ -22,11 +23,20 @@ class NowPlayingRenderer(BaseRenderer):
         """
         image, draw = self.create_canvas()
 
+        # Blue header bar, matching the agenda view
+        self.draw_box(draw, 0, 0, self.width, self.HEADER_HEIGHT, fill=self.blue)
+        self.draw_text(
+            draw, "Now Playing", self.width // 2, 12, self.fonts['large'], self.white, align='center'
+        )
+
+        content_top = self.HEADER_HEIGHT + self.MARGIN
+        content_height = self.height - content_top - self.MARGIN
+
         text_x = self.MARGIN
         if now_playing.poster:
-            poster = self._fit_poster(now_playing.poster)
-            image.paste(poster, (0, (self.height - poster.height) // 2))
-            text_x += poster.width
+            poster = self._fit_poster(now_playing.poster, content_height)
+            image.paste(poster, (self.MARGIN, content_top + (content_height - poster.height) // 2))
+            text_x += poster.width + self.MARGIN
 
         text_width = self.width - text_x - self.MARGIN
         title_font = self._sized('xlarge', 38)
@@ -51,14 +61,14 @@ class NowPlayingRenderer(BaseRenderer):
         used = sum(len(lines) * height + gap for lines, _, height, _, gap in blocks)
         if now_playing.summary:
             summary_height = 27
-            room = (self.height - 2 * self.MARGIN - used) // summary_height
+            room = (content_height - used) // summary_height
             lines = self.wrap_text(
                 now_playing.summary, text_width, summary_font, draw, max_lines=min(8, max(1, room))
             )
             blocks.append((lines, summary_font, summary_height, self.black, 0))
             used += len(lines) * summary_height
 
-        y = max(self.MARGIN, (self.height - used) // 2)
+        y = content_top + max(0, (content_height - used) // 2)
         for lines, font, height, color, gap in blocks:
             for line in lines:
                 self.draw_text(draw, line, text_x, y, font, color)
@@ -68,9 +78,9 @@ class NowPlayingRenderer(BaseRenderer):
         self.logger.info("Rendered Now Playing view")
         return image
 
-    def _fit_poster(self, poster):
-        """Scale the poster to full height, uncropped, using at most half the width."""
-        scale = min(self.height / poster.height, (self.width // 2) / poster.width)
+    def _fit_poster(self, poster, height):
+        """Scale the poster to the given height, uncropped, using at most half the width."""
+        scale = min(height / poster.height, (self.width // 2) / poster.width)
         size = (max(1, round(poster.width * scale)), max(1, round(poster.height * scale)))
         return poster.resize(size, Image.Resampling.LANCZOS)
 
