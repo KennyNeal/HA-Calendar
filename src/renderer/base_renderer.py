@@ -392,7 +392,9 @@ class BaseRenderer:
             # Make room for ellipsis
             bbox = draw.textbbox((0, 0), ellipsis, font=font)
             ellipsis_width = bbox[2] - bbox[0]
-            lines[-1] = self.truncate_text(last_line, max_width - ellipsis_width, font, draw) + ellipsis
+            shortened = self.truncate_text(last_line, max_width - ellipsis_width, font, draw)
+            # truncate_text adds its own ellipsis if it had to cut
+            lines[-1] = shortened + ellipsis if shortened == last_line else shortened
 
         return lines
 

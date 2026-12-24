@@ -286,6 +286,20 @@ weather_summary_sensor:
 
 See **[docs/ha-weather-summary.yaml](docs/ha-weather-summary.yaml)** for the complete HA `input_text` helper and automation configuration.
 
+### Now Playing View (Plex)
+
+While Plex is playing on a chosen TV, the display can show the poster and details of the movie or episode. When playback stops, it returns to the view selected in `calendar_view`, which is never changed.
+
+Enable it in `config/config.yaml`:
+
+```yaml
+now_playing:
+  active_entity_id: "binary_sensor.living_room_plex_active"
+  media_player_entity_id: "media_player.plex_living_room"  # Your Plex player's entity
+```
+
+The `binary_sensor` is a Home Assistant helper that decides when playback has started and stopped. See **[docs/ha-now-playing.yaml](docs/ha-now-playing.yaml)** for the helper and the automation that triggers refreshes. `view_selector.override_view` takes priority over Now Playing.
+
 ## Troubleshooting
 
 ### Display not updating

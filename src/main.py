@@ -24,11 +24,17 @@ from utils.state_manager import save_state
 from ha_client import HomeAssistantClient
 from calendar_data import CalendarDataProcessor
 from weather_data import WeatherDataProcessor
+from now_playing import NowPlayingSource
 from display.epaper_driver import EPaperDisplay
 from renderer.two_week_renderer import TwoWeekRenderer
 
 RETRY_INTERVAL = 300    # seconds between retries when HA is unreachable
 REFRESH_INTERVAL = 3600  # seconds between normal display updates
+
+
+# The NowPlaying currently on the display, or None if it shows anything else.
+# Lets a refresh skip redrawing a title that is already on screen.
+_now_playing_on_screen = None
 
 
 def load_config():
@@ -90,6 +96,45 @@ def _log_missing_weather_summary(config, summary_state):
         )
 
 
+def _update_now_playing(config, ha_client, color_manager, display):
+    """Show the Now Playing screen if Plex is active.
+
+    Returns:
+        bool: True if Now Playing is on the display, False to show the calendar
+    """
+    global _now_playing_on_screen
+    logger = get_logger()
+
+    source = NowPlayingSource(config, ha_client)
+    if not source.is_active():
+        return False
+
+    shown = _now_playing_on_screen
+    now_playing = source.fetch()
+    if now_playing is None:
+        # The player can drop out briefly during playback. Home Assistant turns
+        # the helper off, and triggers a refresh, if it doesn't come back.
+        if shown:
+            logger.info("Keeping the current Now Playing screen")
+        return shown is not None
+
+    if shown and shown.key == now_playing.key and (shown.poster or not now_playing.poster):
+        logger.info("Now Playing title unchanged, skipping redraw")
+        return True
+
+    from renderer.now_playing_renderer import NowPlayingRenderer
+    logger.info("Rendering Now Playing view...")
+    image = NowPlayingRenderer(config, color_manager).render(now_playing)
+
+    logger.info("Updating display...")
+    _now_playing_on_screen = None
+    display.init_display()
+    display.display_image(image)
+    display.sleep()
+    _now_playing_on_screen = now_playing
+    return True
+
+
 def _render_offline_screen(config):
     """Build a PIL image showing the network-unavailable message."""
     from PIL import Image, ImageDraw, ImageFont
@@ -139,6 +184,7 @@ def _render_offline_screen(config):
 
 def main():
     """Run one display update cycle. Returns False if HA was unreachable."""
+    global _now_playing_on_screen
     start_time = datetime.now()
     config = load_config()
     logger = setup_logger(config)
@@ -156,6 +202,7 @@ def main():
 
         if not ha_client.is_reachable():
             logger.warning("Home Assistant unreachable — showing offline screen")
+            _now_playing_on_screen = None
             display = EPaperDisplay(config)
             display.init_display()
             display.display_image(_render_offline_screen(config))
@@ -164,6 +211,13 @@ def main():
             return False
 
         display = EPaperDisplay(config)
+
+        if _update_now_playing(config, ha_client, color_manager, display):
+            # Saved even when the redraw was skipped: the webhook server waits
+            # for this to know the refresh finished
+            save_state(last_updated=datetime.now().isoformat(), current_view='now_playing')
+            logger.info("=" * 60)
+            return True
 
         footer_sensor_text = None
         sensor_entity_id = None
@@ -273,6 +327,7 @@ def main():
         image = renderer.render(events_by_day, weather_info, footer_sensor_text, weather_summary=weather_summary)
 
         logger.info("Updating display...")
+        _now_playing_on_screen = None
         display.init_display()
         display.display_image(image)
         display.sleep()
@@ -357,9 +412,11 @@ def _handle_show_picture_signal(signum, frame):
 
 
 def _show_picture_if_requested(config):
+    global _now_playing_on_screen
     if not _show_picture_event.is_set():
         return
     _show_picture_event.clear()
+    _now_playing_on_screen = None
 
     from show_pic import show_random_picture
 
@@ -392,6 +449,10 @@ if __name__ == '__main__':
             print("Another calendar update is already running. Exiting.")
             sys.exit(0)
 
+        # Cleared before the update rather than before the wait below, so a
+        # refresh requested while an update is running triggers another one
+        _wake_event.clear()
+
         try:
             _show_picture_if_requested(load_config())
             result = main()
@@ -405,7 +466,6 @@ if __name__ == '__main__':
         if result is True:
             attempt = 0  # reset retry counter after a successful update
             get_logger().info(f"Next update in {REFRESH_INTERVAL // 60} minutes.")
-            _wake_event.clear()
             _wake_event.wait(timeout=REFRESH_INTERVAL)
             continue
         if result is None:
@@ -417,5 +477,4 @@ if __name__ == '__main__':
             f"HA unreachable — retrying in {RETRY_INTERVAL // 60} minutes "
             f"(attempt {attempt})..."
         )
-        _wake_event.clear()
         _wake_event.wait(timeout=RETRY_INTERVAL)

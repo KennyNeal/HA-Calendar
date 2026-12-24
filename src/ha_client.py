@@ -140,6 +140,28 @@ class HomeAssistantClient:
             self.logger.error(f"Failed to fetch state for {entity_id}: {e}")
             raise
 
+    def get_image(self, picture_url):
+        """
+        Download an image given by an entity's entity_picture attribute.
+
+        Args:
+            picture_url: Path on the Home Assistant server, or a full URL
+
+        Returns:
+            bytes: Image data
+
+        Raises:
+            Exception: If the request fails
+        """
+        headers = None
+        if picture_url.startswith('/'):
+            picture_url = f"{self.base_url}{picture_url}"
+            headers = {'Authorization': f'Bearer {self.token}'}
+        # Not retried: _retry_request logs URLs, and this one holds a token
+        response = requests.get(picture_url, headers=headers, timeout=self.timeout)
+        response.raise_for_status()
+        return response.content
+
     def get_weather(self):
         """Fetch weather entity state. Returns dict or None if unavailable."""
         try:

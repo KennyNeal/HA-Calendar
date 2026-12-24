@@ -1,0 +1,55 @@
+# HA Now Playing — helper and refresh automation for the Now Playing view
+#
+# Save this as a Home Assistant package (e.g. packages/now_playing.yaml), and
+# replace the media_player entity with your own Plex player in all places.
+# It uses the shell_command from docs/ha-automation.yaml.
+#
+# Then enable the view in HA-Calendar's config/config.yaml:
+#
+# now_playing:
+#   active_entity_id: "binary_sensor.living_room_plex_active"
+#   media_player_entity_id: "media_player.plex_living_room"
+
+template:
+  - binary_sensor:
+      - name: Living Room Plex Active
+        unique_id: living_room_plex_active
+        icon: mdi:plex
+        # Ride out brief dropouts and the gap between episodes
+        delay_off: "00:00:30"
+        # Turns on when a movie or episode plays. Stays on while paused, for up
+        # to 10 minutes. A pause alone never turns it on.
+        state: >
+          {% set player = 'media_player.plex_living_room' %}
+          {% set was_on = this is defined and this.state == 'on' %}
+          {% set watching = state_attr(player, 'media_content_type') in ['movie', 'tvshow'] %}
+          {% set recent_pause = is_state(player, 'paused')
+             and (now() - states[player].last_changed).total_seconds() < 600 %}
+          {{ watching and (is_state(player, 'playing')
+             or (was_on and (recent_pause or is_state(player, 'buffering')))) }}
+
+automation:
+  - id: eink_calendar_now_playing_refresh
+    alias: E-Ink Calendar - Refresh on Now Playing Change
+    description: Refresh the display when living room Plex starts, stops or changes title
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.living_room_plex_active
+        to:
+          - "on"
+          - "off"
+      - trigger: state
+        entity_id: media_player.plex_living_room
+        attribute: media_content_id
+        id: title
+    # A title change only matters while the display is showing Now Playing
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.id != 'title'
+             or (is_state('binary_sensor.living_room_plex_active', 'on')
+                 and trigger.to_state.attributes.get('media_content_id') is not none) }}
+    actions:
+      - action: shell_command.refresh_calendar_display
+    mode: queued
+    max: 5
