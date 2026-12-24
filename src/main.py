@@ -68,6 +68,28 @@ def select_renderer(view_name, config, color_manager):
         return TwoWeekRenderer(config, color_manager)
 
 
+def _log_missing_weather_summary(config, summary_state):
+    """Log why the agenda view has no weather summary to show.
+
+    Args:
+        config: Configuration dictionary
+        summary_state: Raw state of the summary entity, or None if it was not
+            fetched (a failed fetch is logged where it happens)
+    """
+    logger = get_logger()
+    summary_config = config.get('weather_summary_sensor')
+    if not summary_config or 'entity_id' not in summary_config:
+        logger.warning(
+            "Agenda view has no weather summary: weather_summary_sensor.entity_id "
+            "is missing from config.yaml (set it to null to disable the summary)"
+        )
+    elif summary_config['entity_id'] and summary_state is not None:
+        logger.warning(
+            f"Agenda view has no weather summary: {summary_config['entity_id']} "
+            f"is {summary_state or 'empty'}"
+        )
+
+
 def _render_offline_screen(config):
     """Build a PIL image showing the network-unavailable message."""
     from PIL import Image, ImageDraw, ImageFont
@@ -202,14 +224,18 @@ def main():
                 footer_sensor_text = f"{sensor_label}: {display_value}"
 
             weather_summary = None
+            summary_state = None
             if 'weather_summary' in futures:
                 try:
                     summary_data = futures['weather_summary'].result()
-                    raw = summary_data.get('state', '')
-                    if raw and raw.lower() not in {'unknown', 'unavailable', ''}:
-                        weather_summary = raw
+                    summary_state = (summary_data.get('state') or '').strip()
+                    if summary_state.lower() not in {'unknown', 'unavailable', ''}:
+                        weather_summary = summary_state
                 except Exception as e:
                     logger.warning(f"Failed to fetch weather summary: {e}")
+
+            if current_view == 'agenda' and not weather_summary:
+                _log_missing_weather_summary(config, summary_state)
 
         today = datetime.now().date()
         if current_view == 'month':
